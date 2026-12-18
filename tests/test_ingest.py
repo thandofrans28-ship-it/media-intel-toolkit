@@ -69,8 +69,8 @@ def test_failed_items_back_off_and_give_up(tmp_path):
 
 def test_model_choice_follows_measured_memory():
     assert S.choose_model("base", 2000)[0] == "base"
-    assert S.choose_model("base", 500)[0] == "tiny"     # base was killed at 421 MB with ~376 MB free
-    assert S.choose_model("base", 300)[0] is None
+    assert S.choose_model("base", 376)[0] == "tiny"     # base was killed at 421 MB with ~376 MB free
+    assert S.choose_model("base", 250)[0] is None
     assert S.choose_model("tiny", 5000)[0] == "tiny"    # never above what was asked for
 
 

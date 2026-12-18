@@ -151,9 +151,10 @@ def contact(out: Path, title: str, p: dict) -> tuple[list[str], dict]:
 # ---------------------------------------------------------------- transcribe
 _MODEL = {}
 
-# Measured on CPU int8 with 1 thread (see BENCHMARKS.md): tiny peaked at 276-415 MB, base at ~410-450 MB and
-# was killed at 421 MB resident on a worker with ~376 MB available. Headroom keeps a margin for the OS.
-MODEL_NEED_MB = {"tiny": 450, "base": 700, "small": 1400}
+# MemAvailable (before start) needed per model, CPU int8, 1 thread, 120 s windows. From runs on a ~1 GB worker
+# (BENCHMARKS.md): tiny always completed with 297-380 MB available; base was killed at 421 MB resident with
+# ~376 MB available. 'small' was never measured: its figure is an estimate. Override: MI_FORCE_MODEL.
+MODEL_NEED_MB = {"tiny": 280, "base": 600, "small": 1200}
 
 
 def mem_available_mb() -> int | None:
@@ -186,7 +187,12 @@ def transcribe(wav: Path, out: Path, p: dict) -> tuple[list[str], dict]:
     import numpy as np
     from faster_whisper import WhisperModel
 
-    model_name, why = choose_model(p["model"], mem_available_mb()) if p.get("adaptive", True) else (p["model"], "fixed")
+    if os.environ.get("MI_FORCE_MODEL"):
+        model_name, why = os.environ["MI_FORCE_MODEL"], "forced by MI_FORCE_MODEL"
+    elif p.get("adaptive", True):
+        model_name, why = choose_model(p["model"], mem_available_mb())
+    else:
+        model_name, why = p["model"], "fixed"
     if model_name is None:
         raise MemoryError(why)
     model_ref = os.environ.get("MI_WHISPER_MODEL_DIR") or model_name
