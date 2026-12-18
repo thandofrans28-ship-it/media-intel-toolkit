@@ -14,6 +14,7 @@ import json
 import os
 import socket
 import tempfile
+import threading
 from pathlib import Path
 
 STAGES = ["verify", "probe", "audio", "scenes", "keyframes", "contact", "ocr", "transcribe", "summary"]
@@ -37,6 +38,8 @@ def params_key(params: dict) -> str:
 
 
 class Registry:
+    _lock = threading.RLock()  # workers in one process share the registry; saves and stage writes take turns
+
     def __init__(self, path: Path):
         self.path = Path(path)
         self.data = {"schema": 1, "items": {}}
@@ -49,12 +52,13 @@ class Registry:
 
     def save(self) -> None:
         # Atomic write so a killed run never leaves a half-written registry.
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".registry-")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(self.data, f, indent=1, sort_keys=True)
-            f.write("\n")
-        os.replace(tmp, self.path)
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".registry-")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(self.data, f, indent=1, sort_keys=True)
+                f.write("\n")
+            os.replace(tmp, self.path)
 
     # ---- sources -------------------------------------------------------
     def add_copy(self, md5: str, copy: dict, mime: str = "", size: int | None = None) -> dict:
@@ -95,6 +99,10 @@ class Registry:
 
     def set_stage(self, md5: str, stage: str, status: str, version: str = "", params: dict | None = None,
                   outputs: list[str] | None = None, metrics: dict | None = None, note: str = "") -> None:
+        with self._lock:
+            self._set_stage(md5, stage, status, version, params, outputs, metrics, note)
+
+    def _set_stage(self, md5, stage, status, version, params, outputs, metrics, note) -> None:
         self.items[md5]["stages"][stage] = {
             "status": status, "version": version, "params": params_key(params or {}),
             "outputs": outputs or [], "metrics": metrics or {}, "note": note,

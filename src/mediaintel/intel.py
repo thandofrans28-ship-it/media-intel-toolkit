@@ -57,25 +57,33 @@ def _ocr(store: Path, h: str) -> list[dict]:
 
 # ---------------------------------------------------------------- search
 
+SCHEMA = "CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(md5 UNINDEXED, t UNINDEXED, source UNINDEXED, text, tokenize='trigram')"
+
+
+def index_rows(store: Path, h: str):
+    """Every searchable row for one item: transcript segments (with corrections), OCR frames, analyst notes.
+    The full build and the incremental update both use this, so they can't drift apart."""
+    for s in _segments(store, h):
+        yield (h, s["start"], "speech", s["text"])
+    for fr in _ocr(store, h):
+        txt = " | ".join(x["text"] for x in fr["lines"])
+        if txt:
+            yield (h, fr["t"], "ocr", txt)
+    nf = store / h / "notes.json"
+    if nf.exists():
+        for x in json.loads(nf.read_text()).get("notes", []):
+            yield (h, None, "notes", x)
+
+
 def build_index(reg_items: dict, store: Path, db: Path) -> dict:
     db.unlink(missing_ok=True)
     con = sqlite3.connect(db)
-    con.execute("CREATE VIRTUAL TABLE docs USING fts5(md5 UNINDEXED, t UNINDEXED, source UNINDEXED, text, tokenize='trigram')")
+    con.execute(SCHEMA)
     n = {"speech": 0, "ocr": 0, "notes": 0}
     for h in reg_items:
-        for s in _segments(store, h):
-            con.execute("INSERT INTO docs VALUES (?,?,?,?)", (h, s["start"], "speech", s["text"]))
-            n["speech"] += 1
-        for fr in _ocr(store, h):
-            txt = " | ".join(x["text"] for x in fr["lines"])
-            if txt:
-                con.execute("INSERT INTO docs VALUES (?,?,?,?)", (h, fr["t"], "ocr", txt))
-                n["ocr"] += 1
-        nf = store / h / "notes.json"
-        if nf.exists():
-            for x in json.loads(nf.read_text())["notes"]:
-                con.execute("INSERT INTO docs VALUES (?,?,?,?)", (h, None, "notes", x))
-                n["notes"] += 1
+        for row in index_rows(store, h):
+            con.execute("INSERT INTO docs VALUES (?,?,?,?)", row)
+            n[row[2]] += 1
     con.commit()
     con.close()
     return n
@@ -379,18 +387,13 @@ def write_csv(rows: list[dict], path: Path) -> None:
 def update_index(store: Path, db: Path, md5s: list[str]) -> int:
     """Replace only these items' rows. Creates the index if missing. Old items are not re-read."""
     con = sqlite3.connect(db)
-    con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(md5 UNINDEXED, t UNINDEXED, source UNINDEXED, text, tokenize='trigram')")
+    con.execute(SCHEMA)
     n = 0
     for h in md5s:
         con.execute("DELETE FROM docs WHERE md5 = ?", (h,))
-        for s in _segments(store, h):
-            con.execute("INSERT INTO docs VALUES (?,?,?,?)", (h, s["start"], "speech", s["text"]))
+        for row in index_rows(store, h):
+            con.execute("INSERT INTO docs VALUES (?,?,?,?)", row)
             n += 1
-        for fr in _ocr(store, h):
-            txt = " | ".join(x["text"] for x in fr["lines"])
-            if txt:
-                con.execute("INSERT INTO docs VALUES (?,?,?,?)", (h, fr["t"], "ocr", txt))
-                n += 1
     con.commit()
     con.close()
     return n
@@ -425,4 +428,22 @@ def tasks_for(h: str, found: dict, resources: dict, relevance: list[dict]) -> li
             continue
         out.append({"md5": h, "resource": r.get("name", rid), "evidence_t": mine[0]["t"], "projects": projs or r.get("projects", []),
                     "action": r["next_action"], "status": "suggested"})
+    return out
+
+
+def ask(db: Path, store: Path, question: str, sources: int = 5, per_source: int = 3) -> list[dict]:
+    """Source-linked answer without a model: the passages that best match, grouped by video, each with its
+    timestamp. An agent can quote these, or pass only these to a model instead of whole transcripts."""
+    rows = search(db, question, 60)
+    by: dict[str, dict] = {}
+    for rank, (h, t, src, snip, score) in enumerate(rows):
+        g = by.setdefault(h, {"md5": h, "score": 0.0, "passages": []})
+        g["score"] += 1.0 / (1 + rank)
+        if len(g["passages"]) < per_source:
+            g["passages"].append({"t": t, "source": src, "text": snip})
+    out = sorted(by.values(), key=lambda g: -g["score"])[:sources]
+    for g in out:
+        card = store / g["md5"] / "card.md"
+        g["title"] = card.read_text(encoding="utf-8").splitlines()[0].lstrip("# ").strip() if card.exists() else g["md5"][:8]
+        g["score"] = round(g["score"], 3)
     return out

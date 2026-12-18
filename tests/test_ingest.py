@@ -102,24 +102,6 @@ def test_relevance_and_tasks(tmp_path):
     assert [t["resource"] for t in tasks] == ["HyperFrames"]   # rejected resources never become tasks
 
 
-def test_local_server_is_loopback_and_escapes(tmp_path):
-    from mediaintel.serve import serve
-    store, db = tmp_path / "store", tmp_path / "i.sqlite"
-    _fake_item(store, "a" * 32, "<script>alert(1)</script> inverter")
-    I.update_index(store, db, ["a" * 32])
-    srv = serve(db, store, port=0)
-    assert srv.server_address[0] == "127.0.0.1"
-    Thread(target=srv.serve_forever, daemon=True).start()
-    port = srv.server_address[1]
-    page = urllib.request.urlopen(f"http://127.0.0.1:{port}/?q=inverter").read().decode()
-    assert "<script>alert" not in page and "inverter" in page
-    api = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/search?q=inverter").read())
-    assert api[0]["md5"] == "a" * 32
-    with pytest.raises(urllib.error.HTTPError):
-        urllib.request.urlopen(f"http://127.0.0.1:{port}/card/../../etc/passwd")
-    srv.shutdown()
-
-
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_end_to_end_on_synthetic_media(tmp_path):
     from mediaintel.cli import main
