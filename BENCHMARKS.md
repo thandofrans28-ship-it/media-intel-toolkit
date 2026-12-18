@@ -14,6 +14,32 @@ All figures were measured. The hardware is stated for each. Nothing is extrapola
 | Duplicate content in the upload listing | - | 45 of 204 rows were copies; each hash processed once |
 | Language drift | tiny | 1 of 147 windows came out in the wrong script; redone with language forced |
 
+## AI usage: baseline against optimised (v0.2, 18 Dec 2026)
+
+`mediaintel budget` on the real library: 125 videos, 3.89 hours. Token counts follow Google's published rules
+for Gemini (263 tokens per second of video, 258 per image up to 384 px) and chars/4 for text. Prices are
+Anthropic's list prices on 3 Nov 2026 (routine model $0.10/$0.50 per million tokens, strong model $2/$10).
+These are counted tokens and list prices, not a bill.
+
+| Approach | Calls | Input tokens | Cost |
+|---|---|---|---|
+| Naive: whole video to the model, 5 passes, 2 models | 1,550 | 47.19 M | $106.78 |
+| Whole video once to one strong model | 125 | 3.68 M | $8.36 |
+| Optimised: local transcript + OCR + selected frames, routine model, 10% checked by the strong model | 138 | 157 k | $0.198 |
+| Optimised, but all on the strong model | 125 | 157 k | $1.42 |
+
+Against sending each video once: 95.7% fewer input tokens and 97.6% lower cost. The saving has a price: the
+packed input covered 70.7% of detected scenes (74.1% where frames existed) before the keyframe fix below.
+What it misses is mostly silent visual detail. The benchmark reports the missed categories so you can judge.
+
+## Keyframe sampling fix (v0.2)
+
+Keyframes v2 skipped real shots shorter than the minimum gap. v3 counts a shot by its own length (0.5 s or
+more) and keeps shot starts ahead of filler frames when the per-video cap applies. Simulated on the real
+library's detected cuts: scene coverage 74.1% to 83.2%, for 1,076 to 1,158 frames (+7.6%). Remaining misses:
+66 in outros, 51 shots under 0.5 s, 29 in videos with more than 24 shots. Existing workspaces re-run only the
+keyframe stage and the stages after it, because its version changed.
+
 ## Synthetic demo (this repo)
 
 | Work | Hardware | Result |
