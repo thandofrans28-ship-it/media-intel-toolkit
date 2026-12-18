@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mediaintel: search your own video library, with timestamps</title>
+<meta name="description" content="Turn a folder of short videos into a searchable, cited knowledge base on a laptop or a 1 GB worker. Private by default.">
+<style>
+:root{--ink:#14171c;--muted:#5b6270;--line:#e3e6ea;--accent:#0b6e4f;--bg:#fbfbf9}
+*{box-sizing:border-box}body{margin:0;font:17px/1.6 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:var(--bg)}
+main{max-width:980px;margin:0 auto;padding:0 20px}
+header{padding:72px 0 40px}h1{font-size:clamp(2rem,5vw,3.2rem);line-height:1.1;margin:0 0 16px}
+.lead{font-size:1.2rem;color:var(--muted);max-width:640px}
+.cta{display:inline-block;margin-top:24px;padding:12px 22px;border-radius:10px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600}
+.cta:focus-visible{outline:3px solid #f2b705;outline-offset:3px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin:32px 0}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px}
+.card h2{font-size:1.05rem;margin:0 0 6px}.card p{margin:0;color:var(--muted)}
+figure{margin:40px 0}figure img{width:100%;height:auto;border-radius:12px;border:1px solid var(--line)}
+figcaption{color:var(--muted);font-size:.9rem;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:.95rem}th,td{text-align:left;padding:10px;border-bottom:1px solid var(--line)}
+code{background:#eef0f2;padding:2px 6px;border-radius:6px}
+footer{padding:48px 0;color:var(--muted);font-size:.9rem}
+@media (prefers-color-scheme:dark){:root{--ink:#eceff3;--muted:#a3abb8;--line:#2a2f37;--bg:#0f1216}.card{background:#161a20}code{background:#222831}}
+@media (prefers-reduced-motion:no-preference){.card{transition:transform .2s}.card:hover{transform:translateY(-2px)}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Your video library, searchable to the second.</h1>
+<p class="lead">mediaintel hashes, de-duplicates, transcribes and reads the on-screen text of your videos on an ordinary laptop, then lets you search everything with a link back to the exact moment. Nothing leaves your machine.</p>
+<a class="cta" href="#start">See how it works</a>
+</header>
+
+<section class="grid" aria-label="Features">
+<div class="card"><h2>Never processes a file twice</h2><p>Content hashes catch renamed copies. Unchanged files are not even re-read.</p></div>
+<div class="card"><h2>Runs in 1 GB</h2><p>Picks the speech model that fits the memory you have and transcribes in windows, so long videos don't crash.</p></div>
+<div class="card"><h2>Reads the screen too</h2><p>Repo names and captions that speech recognition gets wrong are read straight off the frames.</p></div>
+<div class="card"><h2>Waits for unfinished uploads</h2><p>Half-copied files are held back and picked up once they settle.</p></div>
+<div class="card"><h2>Every answer cited</h2><p>Results carry a file hash and a timestamp, so you can check the claim.</p></div>
+<div class="card"><h2>Knowledge into tasks</h2><p>Tools mentioned in your videos that fit your projects become suggested tasks.</p></div>
+</section>
+
+<figure>
+<img src="demo-contact-sheet.jpg" width="960" height="615" alt="Contact sheet of the synthetic demo video: keyframes with on-screen captions and their timestamps">
+<figcaption>A contact sheet from the synthetic demo video. Shots and keyframes are found automatically.</figcaption>
+</figure>
+
+<section id="start">
+<h2>Measured, not promised</h2>
+<table>
+<thead><tr><th>Job</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>41 long videos, 2 h 40 min of speech, on a 1 GB worker</td><td>transcribed in 532 s, peak 415 MB</td></tr>
+<tr><td>Upload listing with copies</td><td>45 of 204 rows were duplicates; each processed once</td></tr>
+<tr><td>Re-scan with nothing new</td><td>0.11 s, nothing re-hashed</td></tr>
+</tbody>
+</table>
+<p>Try it: <code>pip install -e ".[transcribe,ocr]"</code>, then <code>mediaintel demo demo</code> and <code>mediaintel --ws ws ingest demo</code>.</p>
+</section>
+<footer>mediaintel 0.1 · private preview · figures from BENCHMARKS.md</footer>
+</main>
+</body>
+</html>

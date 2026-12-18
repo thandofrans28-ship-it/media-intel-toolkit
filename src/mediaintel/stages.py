@@ -189,8 +189,12 @@ def transcribe(wav: Path, out: Path, p: dict) -> tuple[list[str], dict]:
 
     if os.environ.get("MI_FORCE_MODEL"):
         model_name, why = os.environ["MI_FORCE_MODEL"], "forced by MI_FORCE_MODEL"
+    elif p.get("adaptive", True) and any(k[0] == p["model"] for k in _MODEL):
+        model_name, why = p["model"], "already loaded in this process"
     elif p.get("adaptive", True):
         model_name, why = choose_model(p["model"], mem_available_mb())
+        if model_name and any(k[0] == model_name for k in _MODEL):
+            why += " (already loaded)"
     else:
         model_name, why = p["model"], "fixed"
     if model_name is None:
