@@ -1,7 +1,8 @@
 """Synthetic demo media, made locally so the toolkit can be shown and tested without anyone's real videos.
 
 Video: FFmpeg test patterns with burned-in captions (so OCR has text to read) and hard cuts (so shot
-detection has something to find). Speech: espeak-ng if installed, otherwise a tone. Everything produced
+detection has something to find). Captions are drawn with Pillow and overlaid, not with FFmpeg's drawtext,
+because drawtext needs a working fontconfig and crashes on some Windows builds. Speech: espeak-ng if installed, otherwise a tone. Everything produced
 here is original and free to redistribute with the toolkit.
 """
 from __future__ import annotations
@@ -24,6 +25,22 @@ def _run(cmd):
     subprocess.run(cmd, check=True, capture_output=True)
 
 
+def _caption(text: str, path: Path, w: int = 720, h: int = 200) -> Path:
+    """A caption bar as a PNG: white text on a dark band, centred."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 217))
+    d = ImageDraw.Draw(im)
+    try:
+        font = ImageFont.load_default(size=44)
+    except TypeError:  # Pillow before 10.1 has a fixed-size default font
+        font = ImageFont.load_default()
+    tw = d.textlength(text, font=font)
+    d.text(((w - tw) / 2, h / 2 - 24), text, font=font, fill=(255, 255, 255, 255))
+    im.save(path)
+    return path
+
+
 def make(out: Path) -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
     have_tts = shutil.which("espeak-ng") is not None
@@ -33,10 +50,11 @@ def make(out: Path) -> list[Path]:
         for i, cap in enumerate(captions):
             src = ["testsrc2", "smptebars", "color=c=0x1d3557"][i % 3]
             seg = out / f".{name}_{i}.mp4"
+            png = _caption(cap, out / f".{name}_{i}.png")
             _run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-f", "lavfi", "-i", (f"{src}:size=720x1280:rate=30:duration=4" if src.startswith("color") else f"{src}=size=720x1280:rate=30:duration=4"),
-                  "-vf", f"drawbox=x=0:y=520:w=720:h=200:color=black@0.85:t=fill,"
-                         f"drawtext=text='{cap}':fontcolor=white:fontsize=44:x=(w-text_w)/2:y=600",
+                  "-i", str(png), "-filter_complex", "[0:v][1:v]overlay=0:520",
                   "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "veryfast", str(seg)])
+            png.unlink(missing_ok=True)
             seg_files.append(seg)
         lst = out / f".{name}.txt"
         lst.write_text("".join(f"file '{p.name}'\n" for p in seg_files))

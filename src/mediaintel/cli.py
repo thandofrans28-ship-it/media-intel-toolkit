@@ -3,7 +3,13 @@
     mediaintel --ws WORKSPACE ingest FOLDER...   hash new files, skip unchanged ones, queue new content
     mediaintel --ws WORKSPACE run                 process the queue (retries with back-off), update the index
     mediaintel --ws WORKSPACE search WORDS...     timestamped search over speech, on-screen text and notes
-    mediaintel --ws WORKSPACE serve               local search page on http://127.0.0.1:8765
+    mediaintel --ws WORKSPACE app                 the app: library, upload, queue, ask, usage (http://127.0.0.1:8765)
+    mediaintel --ws WORKSPACE ask QUESTION...     source-linked passages, grouped by video, no model needed
+    mediaintel --ws WORKSPACE drive FOLDER_ID     ingest a Drive folder; known hashes are never downloaded
+    mediaintel --ws WORKSPACE pause | resume      pause or resume the queue (also from the app)
+    mediaintel --ws WORKSPACE budget              AI-usage benchmark: whole video vs compact packs
+    mediaintel --ws WORKSPACE pack MD5            the compact hand-off an agent gets instead of the video
+    mediaintel --ws WORKSPACE usage | log-ai ...  model calls and local work, for cost tracking
     mediaintel --ws WORKSPACE status | quality | resources | reconcile DIR | export OUT
     mediaintel demo OUT                           make synthetic demo videos (no real media needed)
 """
@@ -42,52 +48,116 @@ def cmd_ingest(w: Workspace, a) -> None:
 
 
 def cmd_run(w: Workspace, a) -> None:
+    from .jobs import Runner, suggested_workers
     cfg = _config(w.root)
     res = _resources(cfg, w.root)
     resd = {r["id"]: r for r in res}
     opts = {"force": a.force, "ocr": not a.no_ocr, "transcribe": not a.no_transcribe}
     if a.model:
         opts["transcribe_params"] = {"model": a.model}
-    done, tasks = [], []
-    for h in w.due()[: a.limit or None]:
-        src = w.find_source(h)
-        if src is None:
-            w.record_result(h, {"verify": "failed: source file missing or changed"})
-            continue
-        t = time.time()
-        rep = process(w.reg, h, src, w.store, w.cache, opts)
-        w.record_result(h, rep)
-        done.append(h)
-        print(h[:8], f"{time.time() - t:.1f}s", {k: v for k, v in rep.items() if k not in ("md5",)})
+    r = Runner(w, opts, a.workers or suggested_workers())
+    if r.paused:
+        print("queue is paused; run `mediaintel resume` first")
+        return
+    reports = r.run(a.limit)
+    done = [x["md5"] for x in reports]
+    for x in reports:
+        print(x["md5"][:8], f'{x.get("wall_s", 0):.1f}s', {k: v for k, v in x.items() if k not in ("md5", "wall_s")})
+    tasks = []
     if done:
-        n = I.update_index(w.store, w.db, done)
         found = I.match_resources({h: w.reg.items[h] for h in done}, w.store, res) if res else {}
         for h in done:
             rel = I.classify(w.store, h, cfg.get("projects", {}))
+            (w.store / h).mkdir(parents=True, exist_ok=True)
             (w.store / h / "relevance.json").write_text(json.dumps(rel, indent=1))
             tasks += I.tasks_for(h, found, resd, rel)
         if tasks:
             tf = w.root / "tasks.csv"
             old = list(csv.DictReader(tf.open())) if tf.exists() else []
-            seen = {(r["md5"], r["resource"]) for r in old}
+            seen = {(r_["md5"], r_["resource"]) for r_ in old}
             new = [t for t in tasks if (t["md5"], t["resource"]) not in seen]
             I.write_csv(old + [{k: (", ".join(v) if isinstance(v, list) else v) for k, v in t.items()} for t in new], tf)
             print(f"{len(new)} new suggested task(s) -> {tf}")
-        print(f"index: +{n} rows for {len(done)} item(s)")
+        print(f"index updated for {len(done)} item(s), {r.workers} worker(s)")
     left = [h for h, q in w.queue.items() if q.get("gave_up")]
     print(f"queue: {len(w.queue)} left, {len(left)} gave up after retries")
+
+
+def cmd_app(w, a):
+    from .serve import serve
+    srv, app = serve(w.root, a.host, a.port, workers=a.workers)
+    print(f"http://{a.host}:{a.port}  (Ctrl+C to stop)\nsession token for scripts: {app.token}")
+    if a.host not in ("127.0.0.1", "localhost"):
+        print("warning: listening beyond this computer; anyone who can reach it can read your library's text")
+    srv.serve_forever()
+
+
+cmd_serve = cmd_app
+
+
+def cmd_ask(w, a):
+    for g in I.ask(w.db, w.store, " ".join(a.words)):
+        name = next((c.get("name") for c in w.reg.items.get(g["md5"], {}).get("copies", []) if c.get("name")), g["md5"][:8])
+        print(f"== {name}  ({g['md5'][:8]}, score {g['score']})")
+        for p in g["passages"]:
+            t = f"{p['t']:.0f}s" if p["t"] is not None else "note"
+            print(f"   {t:>6} {p['source']:6} {p['text']}")
+
+
+def cmd_drive(w, a):
+    import os
+    from .drive import ingest_drive
+    tok = os.environ.get("MI_DRIVE_TOKEN")
+    if not tok:
+        print("set MI_DRIVE_TOKEN to an OAuth access token with drive.readonly (e.g. from gcloud auth print-access-token)")
+        return
+    print(json.dumps(ingest_drive(w, a.folder_id, tok, max_mb=a.max_mb, dry_run=a.dry_run), indent=1))
+
+
+def cmd_pause(w, a):
+    from .jobs import Runner
+    Runner(w).pause()
+    print("paused: the current item finishes, then the queue waits")
+
+
+def cmd_resume(w, a):
+    from .jobs import Runner
+    Runner(w).resume()
+    print("resumed")
+
+
+def cmd_budget(w, a):
+    from . import budget as B
+    res = B.benchmark(w.reg.items, w.store, passes=a.passes, models=a.models, verify_share=a.verify_share)
+    out = Path(a.out) if a.out else w.root / "budget.json"
+    out.write_text(json.dumps(res, indent=1))
+    print(json.dumps(res["summary"], indent=1))
+    print(f"per-video rows -> {out}")
+
+
+def cmd_pack(w, a):
+    from . import budget as B
+    h = next((x for x in w.reg.items if x.startswith(a.md5)), None)
+    if not h:
+        print("no such item")
+        return
+    p = B.pack(w.store, h, w.reg.items[h])
+    print(json.dumps({**p, "tokens": B.pack_tokens(p)}, indent=1, ensure_ascii=False))
+
+
+def cmd_usage(w, a):
+    from .jobs import usage_summary
+    print(json.dumps(usage_summary(w.root), indent=1))
+
+
+def cmd_log_ai(w, a):
+    from .jobs import log_ai
+    print(json.dumps(log_ai(w.root, a.provider, a.model, a.tokens_in, a.tokens_out, a.usd, a.purpose, a.md5, a.cached)))
 
 
 def cmd_search(w, a):
     for h, t, src, snip, _ in I.search(w.db, " ".join(a.words), a.limit):
         print(f"{h[:8]}  {(f'{t:.0f}s' if t is not None else '-'):>5}  {src:6}  {snip}")
-
-
-def cmd_serve(w, a):
-    from .serve import serve
-    srv = serve(w.db, w.store, a.host, a.port)
-    print(f"http://{a.host}:{a.port}  (Ctrl+C to stop)")
-    srv.serve_forever()
 
 
 def cmd_status(w, a):
@@ -156,9 +226,24 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("ingest"); s.add_argument("folders", nargs="+"); s.add_argument("--settle", type=float, default=10.0)
     s = sub.add_parser("run"); s.add_argument("--limit", type=int, default=0); s.add_argument("--force", action="store_true")
+    s.add_argument("--workers", type=int, default=0, help="default: from free memory and CPU count")
     s.add_argument("--no-ocr", action="store_true"); s.add_argument("--no-transcribe", action="store_true"); s.add_argument("--model")
     s = sub.add_parser("search"); s.add_argument("words", nargs="+"); s.add_argument("--limit", type=int, default=15)
-    s = sub.add_parser("serve"); s.add_argument("--host", default="127.0.0.1"); s.add_argument("--port", type=int, default=8765)
+    for n in ("serve", "app"):
+        s = sub.add_parser(n); s.add_argument("--host", default="127.0.0.1"); s.add_argument("--port", type=int, default=8765)
+        s.add_argument("--workers", type=int, default=0)
+    s = sub.add_parser("ask"); s.add_argument("words", nargs="+")
+    s = sub.add_parser("drive"); s.add_argument("folder_id"); s.add_argument("--max-mb", type=int, default=2048)
+    s.add_argument("--dry-run", action="store_true")
+    for n in ("pause", "resume", "usage"):
+        sub.add_parser(n)
+    s = sub.add_parser("budget"); s.add_argument("--passes", type=int, default=5); s.add_argument("--models", type=int, default=2)
+    s.add_argument("--verify-share", type=float, default=0.1); s.add_argument("--out")
+    s = sub.add_parser("pack"); s.add_argument("md5")
+    s = sub.add_parser("log-ai"); s.add_argument("--provider", required=True); s.add_argument("--model", required=True)
+    s.add_argument("--tokens-in", type=int, required=True); s.add_argument("--tokens-out", type=int, default=0)
+    s.add_argument("--usd", type=float, default=0.0); s.add_argument("--purpose", default=""); s.add_argument("--md5")
+    s.add_argument("--cached", action="store_true")
     for n in ("status", "quality", "resources"):
         sub.add_parser(n)
     s = sub.add_parser("reconcile"); s.add_argument("dirs", nargs="+")
@@ -171,7 +256,7 @@ def main(argv=None):
     if a.cmd == "doctor":
         return cmd_doctor(a)
     w = Workspace(Path(a.ws), settle_s=getattr(a, "settle", 10.0))
-    globals()["cmd_" + a.cmd](w, a)
+    globals()["cmd_" + a.cmd.replace("-", "_")](w, a)
 
 
 if __name__ == "__main__":

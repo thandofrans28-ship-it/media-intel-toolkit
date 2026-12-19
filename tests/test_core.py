@@ -40,3 +40,12 @@ def test_reused_counts_as_done(tmp_path):
     r.add_copy("c" * 32, {"kind": "local", "path": "/x.mp4"}, mime="video/mp4")
     r.items["c" * 32]["stages"]["transcribe"] = {"status": "reused", "outputs": ["laptop:x.srt"]}
     assert r.stage_done("c" * 32, "transcribe", "9", {"any": 1})
+
+
+def test_pick_times_keeps_every_shot_before_fillers():
+    # 20 shots in 120 s with long shots in between: v2 thinned evenly and dropped shots; v3 keeps them all
+    cuts = [i * 6.0 for i in range(1, 20)]
+    t = pick_times(120, cuts, 1.5, 5.0, 24)
+    assert len(t) <= 24
+    for c in cuts:
+        assert any(c <= x < c + 6.0 for x in t), c

@@ -22,6 +22,10 @@ demo in this repo.
 | Quality | language drift, repeated lines, sparse speech, misheard product names | tells you which transcripts to redo |
 | Reconcile | match outputs from other tools by hash, platform id, file name, then transcript text | reuse old work without trusting file names |
 | Tasks | each verified resource mentioned in a video that fits one of your projects becomes a suggested task | knowledge turns into work items, not just notes |
+| App (v0.2) | local web app: drag-and-drop upload with progress, queue with pause and resume, retry, tags, Ask, usage, history, export | the whole pipeline without the command line |
+| Ask (v0.2) | answers come back as passages grouped by video, each with its hash and timestamp | every claim can be checked against the source |
+| Drive ingest (v0.2) | lists a Drive folder, skips content already seen by its md5 without downloading, verifies each download | saves bandwidth; no half-downloaded file is processed |
+| AI budget (v0.2) | packs transcript, deduplicated on-screen text and only the frames that add something; logs every AI call's tokens and cost | measured 97.6% lower spend than sending each video once (see `BENCHMARKS.md`) |
 
 No step sends your media anywhere. Transcription and OCR run locally. Model weights download once from their
 official sources.
@@ -35,8 +39,15 @@ mediaintel demo demo                       # two synthetic videos plus a duplica
 mediaintel --ws ws ingest demo             # waits 10 s for files still being copied; --settle 0 to skip
 mediaintel --ws ws run                     # process the queue
 mediaintel --ws ws search inverter
-mediaintel --ws ws serve                   # http://127.0.0.1:8765
+mediaintel --ws ws ask "which inverter checklist"   # passages with hash and timestamp
+mediaintel --ws ws app --workers 2         # http://127.0.0.1:8765 : upload, queue, Ask, usage
+mediaintel --ws ws budget                  # AI token and cost comparison for the library
 ```
+
+Other v0.2 commands: `pause`, `resume`, `pack <md5>` (what an AI model would be sent for one video),
+`usage`, `log-ai` (record a call made elsewhere), and `drive <folder-id>` with a token in `MI_DRIVE_TOKEN`
+(`--dry-run` lists what would be fetched). `run --workers N` processes files in parallel; without it, N is chosen
+from cores and free memory.
 
 Optional `ws/config.json`:
 
@@ -50,7 +61,8 @@ content is processed and only its rows are added to the search index.
 
 ## Privacy
 
-- The search page binds to 127.0.0.1 unless you pass `--host`.
+- The app binds to 127.0.0.1 unless you pass `--host`, checks the Host header, and refuses any change
+  (upload, run, pause, tags) without the per-session token that it puts in its own page.
 - Card pages only accept a 32-character hex id, so paths can't be read through the server.
 - Exports contain cards and transcripts, never frames or media.
 - Transcripts of other people's videos are their words: keep a private library private.
@@ -58,10 +70,10 @@ content is processed and only its rows are added to the search index.
 ## Tests
 
 ```bash
-pip install -e ".[ocr,dev]" && pytest -q     # 18 tests; the end-to-end test needs ffmpeg
+pip install -e ".[ocr,dev]" && pytest -q     # 34 tests; the end-to-end test needs ffmpeg
 ```
 
 ## Status
 
-Version 0.1, private. Licence not chosen yet (see `LICENSE` and `docs/DISTRIBUTION.md`). Third-party licences:
+Version 0.2, private. Licence not chosen yet (see `LICENSE` and `docs/DISTRIBUTION.md`). Third-party licences:
 `LICENSES.md`.

@@ -12,12 +12,13 @@ from pathlib import Path
 
 VERSIONS = {
     "verify": "1", "probe": "2", "audio": "1", "scenes": "1",
-    "keyframes": "2", "contact": "1", "transcribe": "2", "summary": "1", "ocr": "1"}
+    "keyframes": "3", "contact": "1", "transcribe": "2", "summary": "1", "ocr": "1"}
 
 DEFAULTS = {
     "ocr": {"engine": "rapidocr-onnxruntime", "min_conf": 0.6},
     "scenes": {"threshold": 0.30},
-    "keyframes": {"min_gap_s": 1.5, "max_gap_s": 5.0, "max_frames": 24, "width": 480, "skip_outro_s": 4.0},
+    "keyframes": {"min_gap_s": 1.5, "max_gap_s": 5.0, "max_frames": 24, "width": 480, "skip_outro_s": 4.0,
+                  "min_shot_s": 0.5},
     "contact": {"cols": 4, "thumb_w": 320},
     "transcribe": {"model": "base", "compute_type": "int8", "vad": True, "beam_size": 1, "window_s": 120,
                    "adaptive": True, "language": None, "language_floor": 0.8},
@@ -84,22 +85,31 @@ def scenes(src: Path, out: Path, threshold: float) -> tuple[list[str], dict]:
     return ["scenes.json"], {"cuts": len(times)}
 
 
-def pick_times(duration: float, cuts: list[float], min_gap: float, max_gap: float, max_frames: int) -> list[float]:
-    """Adaptive keyframes: first frame of every shot, plus fillers in long shots, thinned to a cap."""
+def pick_times(duration: float, cuts: list[float], min_gap: float, max_gap: float, max_frames: int,
+               min_shot: float = 0.5) -> list[float]:
+    """Adaptive keyframes: first frame of every shot, plus fillers in long shots, under a cap.
+    When the cap bites, shot starts win over fillers, so every shot keeps a frame before any long shot
+    gets a second one. min_gap is kept for older callers and no longer used. A shot counts when it lasts at least min_shot, measured from its own cut to the next,
+    so a real shot after a quick flash is no longer skipped (version 3; version 2 measured from the last
+    chosen frame and thinned shots and fillers evenly, dropping whole shots)."""
     pts = [0.5 if duration > 1 else 0.0]
-    for c in sorted(cuts):
-        if c - pts[-1] >= min_gap and duration - c > 0.3:
+    cs = sorted(c for c in cuts if 0 < c < duration - 0.3)
+    for c, nxt in zip(cs, cs[1:] + [duration]):
+        if nxt - c >= min_shot and c + 0.15 - pts[-1] >= 0.3:
             pts.append(c + 0.15)  # just after the cut, past any transition frame
-    filled = []
+    if len(pts) > max_frames:  # more shots than frames: keep an even spread of shots, always the first
+        step = len(pts) / max_frames
+        return [round(pts[int(i * step)], 2) for i in range(max_frames)]
+    fillers = []
     bounds = pts + [duration]
     for a, b in zip(bounds, bounds[1:]):
-        filled.append(a)
         n = int((b - a) // max_gap)
-        filled += [a + (b - a) * k / (n + 1) for k in range(1, n + 1)]
-    if len(filled) > max_frames:  # keep an even spread, always keep the first frame
-        step = len(filled) / max_frames
-        filled = [filled[int(i * step)] for i in range(max_frames)]
-    return [round(t, 2) for t in filled]
+        fillers += [a + (b - a) * k / (n + 1) for k in range(1, n + 1)]
+    room = max_frames - len(pts)
+    if len(fillers) > room:
+        step = len(fillers) / room if room else 0
+        fillers = [fillers[int(i * step)] for i in range(room)] if room else []
+    return [round(t, 2) for t in sorted(pts + fillers)]
 
 
 def keyframes(src: Path, out: Path, duration: float, cuts: list[float], p: dict,
@@ -112,7 +122,8 @@ def keyframes(src: Path, out: Path, duration: float, cuts: list[float], p: dict,
     usable = duration
     if platform_id and platform_id.startswith("tiktok:") and duration > p["skip_outro_s"] + 3:
         usable = duration - p["skip_outro_s"]  # TikTok downloads end in a branded outro card
-    times = pick_times(usable, [c for c in cuts if c < usable], p["min_gap_s"], p["max_gap_s"], p["max_frames"])
+    times = pick_times(usable, [c for c in cuts if c < usable], p["min_gap_s"], p["max_gap_s"], p["max_frames"],
+                       p.get("min_shot_s", 0.5))
     files = []
     for i, t in enumerate(times):
         f = kdir / f"k{i:02d}_{t:07.2f}.jpg"
