@@ -15,6 +15,7 @@ import os
 import socket
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 STAGES = ["verify", "probe", "audio", "scenes", "keyframes", "contact", "ocr", "transcribe", "summary"]
@@ -58,7 +59,14 @@ class Registry:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(self.data, f, indent=1, sort_keys=True)
                 f.write("\n")
-            os.replace(tmp, self.path)
+            for attempt in range(50):  # Windows refuses the swap while another process reads the file
+                try:
+                    os.replace(tmp, self.path)
+                    break
+                except PermissionError:
+                    if attempt == 49:
+                        raise
+                    time.sleep(0.2)
 
     # ---- sources -------------------------------------------------------
     def add_copy(self, md5: str, copy: dict, mime: str = "", size: int | None = None) -> dict:
