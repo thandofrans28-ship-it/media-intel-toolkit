@@ -74,9 +74,9 @@ class App:
         out = []
         for h, it in self.w.reg.items.items():
             d = self.w.store / h
-            meta = json.loads((d / "meta.json").read_text()) if (d / "meta.json").exists() else {}
-            tags = json.loads((d / "tags.json").read_text()) if (d / "tags.json").exists() else []
-            rel = json.loads((d / "relevance.json").read_text()) if (d / "relevance.json").exists() else []
+            meta = json.loads((d / "meta.json").read_text(encoding="utf-8")) if (d / "meta.json").exists() else {}
+            tags = json.loads((d / "tags.json").read_text(encoding="utf-8")) if (d / "tags.json").exists() else []
+            rel = json.loads((d / "relevance.json").read_text(encoding="utf-8")) if (d / "relevance.json").exists() else []
             out.append({"md5": h, "name": self._name(h), "mime": it.get("mime"), "copies": len(it.get("copies", [])),
                         "duration_s": meta.get("duration_s"), "thumb": (d / "contact.jpg").exists(),
                         "tags": tags, "projects": [r["project"] for r in rel][:3], "progress": progress(self.w, h)})
@@ -84,7 +84,7 @@ class App:
 
     def item(self, h: str) -> dict:
         d = self.w.store / h
-        kfs = json.loads((d / "keyframes.json").read_text()) if (d / "keyframes.json").exists() else []
+        kfs = json.loads((d / "keyframes.json").read_text(encoding="utf-8")) if (d / "keyframes.json").exists() else []
         p = B.pack(self.w.store, h, self.w.reg.items[h])
         card = (d / "card.md").read_text(encoding="utf-8") if (d / "card.md").exists() else ""
         return {"md5": h, "name": self._name(h), "card": card, "keyframes": kfs,
@@ -250,7 +250,7 @@ def make_handler(app: App, host: str):
                         raise ValueError("send a JSON list of tags")
                     tags = sorted({str(t).strip()[:40] for t in tags if str(t).strip()})[:30]
                     (app.w.store / h).mkdir(parents=True, exist_ok=True)
-                    (app.w.store / h / "tags.json").write_text(json.dumps(tags))
+                    (app.w.store / h / "tags.json").write_text(json.dumps(tags), encoding="utf-8")
                     return self._send(200, {"tags": tags})
             except (ValueError, json.JSONDecodeError) as e:
                 return self._send(400, {"error": str(e)})

@@ -96,7 +96,7 @@ class Runner:
         return (self.w.root / "PAUSED").exists()
 
     def pause(self) -> None:
-        (self.w.root / "PAUSED").write_text(now())
+        (self.w.root / "PAUSED").write_text(now(), encoding="utf-8")
 
     def resume(self) -> None:
         (self.w.root / "PAUSED").unlink(missing_ok=True)
@@ -113,12 +113,12 @@ class Runner:
             rep["wall_s"] = round(time.time() - t, 2)
             self.current.pop(h, None)
             meta = self.w.store / h / "meta.json"
-            dur = json.loads(meta.read_text()).get("duration_s", 0) if meta.exists() else 0
+            dur = json.loads(meta.read_text(encoding="utf-8")).get("duration_s", 0) if meta.exists() else 0
             ocr = self.w.store / h / "ocr.json"
             append_jsonl(self.w.root / "usage.jsonl", {
                 "at": now(), "kind": "local", "md5": h, "wall_s": rep["wall_s"],
                 "audio_s": dur if rep.get("transcribe") == "done" else 0,
-                "frames_ocr": len(json.loads(ocr.read_text())) if rep.get("ocr") == "done" and ocr.exists() else 0,
+                "frames_ocr": len(json.loads(ocr.read_text(encoding="utf-8"))) if rep.get("ocr") == "done" and ocr.exists() else 0,
                 "usd": 0.0})
         with _REG_LOCK:
             self.w.record_result(h, rep)

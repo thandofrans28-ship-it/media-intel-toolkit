@@ -28,10 +28,10 @@ def _segments(store: Path, h: str) -> list[dict]:
     f = store / h / "transcript.json"
     if not f.exists():
         return []
-    segs = json.loads(f.read_text())["segments"]
+    segs = json.loads(f.read_text(encoding="utf-8"))["segments"]
     cf = store / h / "corrections.json"
     if cf.exists():
-        for c in json.loads(cf.read_text()).get("regions", []):
+        for c in json.loads(cf.read_text(encoding="utf-8")).get("regions", []):
             a, b = c["region"]
             segs = [s for s in segs if s["end"] <= a or s["start"] >= b] + c["segments"]
         segs.sort(key=lambda s: s["start"])
@@ -41,18 +41,18 @@ def _segments(store: Path, h: str) -> list[dict]:
 def add_region_correction(store: Path, h: str, fix: dict, why: str) -> dict:
     """Record a re-transcribed region (e.g. tiny with language forced) without touching the original."""
     cf = store / h / "corrections.json"
-    data = json.loads(cf.read_text()) if cf.exists() else {"md5": h, "regions": []}
+    data = json.loads(cf.read_text(encoding="utf-8")) if cf.exists() else {"md5": h, "regions": []}
     data["regions"] = [r for r in data["regions"] if r["region"] != fix["region"]]
     data["regions"].append({"region": fix["region"], "why": why,
                             "how": {k: fix.get(k) for k in ("model", "language_forced", "window_s", "seconds", "peak_rss_mb")},
                             "segments": fix["segments"]})
-    cf.write_text(json.dumps(data, indent=1, ensure_ascii=False))
+    cf.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
     return data
 
 
 def _ocr(store: Path, h: str) -> list[dict]:
     f = store / h / "ocr.json"
-    return json.loads(f.read_text()) if f.exists() else []
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
 
 
 # ---------------------------------------------------------------- search
@@ -71,7 +71,7 @@ def index_rows(store: Path, h: str):
             yield (h, fr["t"], "ocr", txt)
     nf = store / h / "notes.json"
     if nf.exists():
-        for x in json.loads(nf.read_text()).get("notes", []):
+        for x in json.loads(nf.read_text(encoding="utf-8")).get("notes", []):
             yield (h, None, "notes", x)
 
 
@@ -133,7 +133,7 @@ def resource_report(resources: list[dict], found: dict, out_dir: Path) -> None:
         vids = sorted({x["md5"] for x in m})
         reg.append({**r, "mentioned_in": len(vids), "mentions": m})
     reg.sort(key=lambda r: (-r["mentioned_in"], r["name"].lower()))
-    (out_dir / "resource_registry.json").write_text(json.dumps(reg, indent=1, ensure_ascii=False))
+    (out_dir / "resource_registry.json").write_text(json.dumps(reg, indent=1, ensure_ascii=False), encoding="utf-8")
     L = ["---", "title: Resource registry from the Drive video library", "type: registry",
          "source: media-pipeline transcripts + keyframe OCR", "status: OBSERVED", "---", "",
          "# Resource registry", "",
@@ -224,7 +224,7 @@ def quality(reg_items: dict, store: Path) -> list[dict]:
         f = store / h / "transcript.json"
         if not f.exists():
             continue
-        tr = json.loads(f.read_text())
+        tr = json.loads(f.read_text(encoding="utf-8"))
         segs = _segments(store, h)
         if not segs:
             continue
@@ -292,7 +292,7 @@ def reconcile(reg_items: dict, store: Path, dirs: list[Path]) -> list[dict]:
     by_pid, by_name = {}, {}
     for h, it in reg_items.items():
         mf = store / h / "meta.json"
-        pid = json.loads(mf.read_text()).get("platform_id") if mf.exists() else None
+        pid = json.loads(mf.read_text(encoding="utf-8")).get("platform_id") if mf.exists() else None
         if pid:
             by_pid[pid.split(":")[-1]] = h
         for c in it.get("copies", []):
@@ -352,7 +352,7 @@ def ladder(it: dict, store: Path, res_by_item: dict, resources: dict) -> dict:
     rids = res_by_item.get(it["md5"], set())
     rs = [resources[r] for r in rids]
     nf = store / it["md5"] / "notes.json"
-    notes = json.loads(nf.read_text()) if nf.exists() else {}
+    notes = json.loads(nf.read_text(encoding="utf-8")) if nf.exists() else {}
     flags = {
         "Indexed": True,
         "Frames extracted": ok("keyframes") if vid else ok("probe"),

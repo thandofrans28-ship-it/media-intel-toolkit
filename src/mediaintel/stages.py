@@ -38,7 +38,7 @@ def fmt_ts(t: float) -> str:
 def probe(src: Path, out: Path) -> tuple[list[str], dict]:
     r = run(["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(src)])
     info = json.loads(r.stdout)
-    (out / "probe.json").write_text(json.dumps(info, indent=1))
+    (out / "probe.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
     fmt = info.get("format", {})
     v = next((s for s in info.get("streams", []) if s.get("codec_type") == "video"), {})
     a = next((s for s in info.get("streams", []) if s.get("codec_type") == "audio"), {})
@@ -55,7 +55,7 @@ def probe(src: Path, out: Path) -> tuple[list[str], dict]:
     # that survives re-encoding, so the same clip can be matched even when its bytes differ.
     vid = re.search(r"vid:(\w+)", meta["tags"].get("comment", "") or "")
     meta["platform_id"] = f"tiktok:{vid.group(1)}" if vid else None
-    (out / "meta.json").write_text(json.dumps(meta, indent=1))
+    (out / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     return ["probe.json", "meta.json"], meta
 
 
@@ -70,7 +70,7 @@ def audio(src: Path, out: Path, cache: Path) -> tuple[list[str], dict]:
     peak = re.search(r"max_volume: (-?[\d.]+) dB", r.stderr)
     m = {"mean_db": float(mean.group(1)) if mean else None, "peak_db": float(peak.group(1)) if peak else None,
          "wav_bytes": wav.stat().st_size}
-    (out / "audio.json").write_text(json.dumps(m, indent=1))
+    (out / "audio.json").write_text(json.dumps(m, indent=1), encoding="utf-8")
     return ["audio.json"], m
 
 
@@ -81,7 +81,7 @@ def scenes(src: Path, out: Path, threshold: float) -> tuple[list[str], dict]:
          f"select='gt(scene,{threshold})',showinfo", "-f", "null", "-"],
         capture_output=True, text=True, timeout=900)
     times = [float(x) for x in re.findall(r"pts_time:([\d.]+)", r.stderr)]
-    (out / "scenes.json").write_text(json.dumps({"threshold": threshold, "cuts_s": times}, indent=1))
+    (out / "scenes.json").write_text(json.dumps({"threshold": threshold, "cuts_s": times}, indent=1), encoding="utf-8")
     return ["scenes.json"], {"cuts": len(times)}
 
 
@@ -131,14 +131,14 @@ def keyframes(src: Path, out: Path, duration: float, cuts: list[float], p: dict,
              "-vf", f"scale={p['width']}:-2", "-q:v", "4", str(f)])
         if f.exists():
             files.append({"t": t, "file": f"keyframes/{f.name}"})
-    (out / "keyframes.json").write_text(json.dumps(files, indent=1))
+    (out / "keyframes.json").write_text(json.dumps(files, indent=1), encoding="utf-8")
     return ["keyframes.json"] + [x["file"] for x in files], {"frames": len(files)}
 
 
 def contact(out: Path, title: str, p: dict) -> tuple[list[str], dict]:
     from PIL import Image, ImageDraw
 
-    frames = json.loads((out / "keyframes.json").read_text())
+    frames = json.loads((out / "keyframes.json").read_text(encoding="utf-8"))
     if not frames:
         return [], {"frames": 0}
     ims = [Image.open(out / f["file"]).convert("RGB") for f in frames]
@@ -170,7 +170,7 @@ MODEL_NEED_MB = {"tiny": 280, "base": 600, "small": 1200}
 
 def mem_available_mb() -> int | None:
     try:
-        for line in Path("/proc/meminfo").read_text().splitlines():
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
             if line.startswith("MemAvailable:"):
                 return int(line.split()[1]) // 1024
     except OSError:
@@ -239,7 +239,7 @@ def transcribe(wav: Path, out: Path, p: dict) -> tuple[list[str], dict]:
     res = {"model": model_name, "model_choice": why, "language": lang, "languages_by_s": langs, "redone_windows": redone,
            "duration_s": round(len(raw) / 16000, 2), "speech_s": round(sum(s["end"] - s["start"] for s in segs), 2),
            "segments": segs}
-    (out / "transcript.json").write_text(json.dumps(res, indent=1, ensure_ascii=False))
+    (out / "transcript.json").write_text(json.dumps(res, indent=1, ensure_ascii=False), encoding="utf-8")
     (out / "transcript.txt").write_text("\n".join(f"[{fmt_ts(s['start'])}] {s['text']}" for s in segs), encoding="utf-8")
     return ["transcript.json", "transcript.txt"], {"segments": len(segs), "language": lang, "model": model_name,
                                                      "redone_windows": len(redone)}
@@ -250,14 +250,14 @@ def ocr(out: Path, params: dict) -> tuple[list[str], dict]:
     """On-screen text from the kept keyframes (CPU, ~0.5 s a frame). Catches repo names, handles and
     captions that speech misses. Needs the optional rapidocr-onnxruntime package."""
     from rapidocr_onnxruntime import RapidOCR  # optional dependency, imported only when the stage runs
-    kf = json.loads((out / "keyframes.json").read_text())
+    kf = json.loads((out / "keyframes.json").read_text(encoding="utf-8"))
     eng = RapidOCR()
     frames = []
     for k in kf:
         res, _ = eng(str(out / k["file"]))
         lines = [{"text": r[1], "conf": round(float(r[2]), 2)} for r in (res or []) if float(r[2]) >= params["min_conf"]]
         frames.append({"t": k["t"], "lines": lines})
-    (out / "ocr.json").write_text(json.dumps(frames, indent=1, ensure_ascii=False))
+    (out / "ocr.json").write_text(json.dumps(frames, indent=1, ensure_ascii=False), encoding="utf-8")
     return ["ocr.json"], {"frames": len(frames), "lines": sum(len(f["lines"]) for f in frames)}
 
 
@@ -267,7 +267,7 @@ def ocr_digest(out: Path, max_lines: int = 40) -> list[tuple[float, str]]:
     if not f.exists():
         return []
     seen, res = set(), []
-    for fr in json.loads(f.read_text()):
+    for fr in json.loads(f.read_text(encoding="utf-8")):
         for ln in fr["lines"]:
             key = "".join(ln["text"].lower().split())
             if len(key) > 2 and key not in seen:
@@ -278,10 +278,10 @@ def ocr_digest(out: Path, max_lines: int = 40) -> list[tuple[float, str]]:
 
 def summary(item: dict, out: Path) -> tuple[list[str], dict]:
     """Deterministic, source-linked card. AI notes are added later, separately, and labelled."""
-    meta = json.loads((out / "meta.json").read_text()) if (out / "meta.json").exists() else {}
-    tr = json.loads((out / "transcript.json").read_text()) if (out / "transcript.json").exists() else None
-    cuts = json.loads((out / "scenes.json").read_text())["cuts_s"] if (out / "scenes.json").exists() else []
-    kf = json.loads((out / "keyframes.json").read_text()) if (out / "keyframes.json").exists() else []
+    meta = json.loads((out / "meta.json").read_text(encoding="utf-8")) if (out / "meta.json").exists() else {}
+    tr = json.loads((out / "transcript.json").read_text(encoding="utf-8")) if (out / "transcript.json").exists() else None
+    cuts = json.loads((out / "scenes.json").read_text(encoding="utf-8"))["cuts_s"] if (out / "scenes.json").exists() else []
+    kf = json.loads((out / "keyframes.json").read_text(encoding="utf-8")) if (out / "keyframes.json").exists() else []
     L = [f"# Media card {item['md5']}", "",
          "## Source", ""]
     for c in item["copies"]:
@@ -318,7 +318,7 @@ def summary(item: dict, out: Path) -> tuple[list[str], dict]:
         L.append("")
         from mediaintel.intel import _segments  # corrections applied, original file untouched
         if (out / "corrections.json").exists():
-            regs = json.loads((out / "corrections.json").read_text())["regions"]
+            regs = json.loads((out / "corrections.json").read_text(encoding="utf-8"))["regions"]
             L.append("Corrected regions (original kept in transcript.json): " + "; ".join(
                 f"{r['region'][0]:.0f}-{r['region'][1]:.0f}s by {r['how']['model']} ({r['why']})" for r in regs))
             L.append("")
@@ -334,7 +334,7 @@ def summary(item: dict, out: Path) -> tuple[list[str], dict]:
     L += ["", "## Analyst notes", ""]
     nf = out / "notes.json"
     if nf.exists():
-        n = json.loads(nf.read_text())
+        n = json.loads(nf.read_text(encoding="utf-8"))
         L.append(f"Written by {n['by']} on {n['at']}, based on: {', '.join(n['based_on'])}. "
                  "Nobody watched the full video for these notes unless 'full video' is listed.")
         L.append("")

@@ -43,7 +43,7 @@ def image_tokens(w: int, h: int) -> int:
 
 
 def _read(p: Path, default=None):
-    return json.loads(p.read_text()) if p.exists() else default
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
 
 
 def pack(store: Path, h: str, item: dict, max_frames: int = 4, thin_words: int = 30, cover_scenes: int = 6) -> dict:

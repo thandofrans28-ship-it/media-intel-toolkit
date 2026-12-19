@@ -57,7 +57,7 @@ def make(out: Path) -> list[Path]:
             png.unlink(missing_ok=True)
             seg_files.append(seg)
         lst = out / f".{name}.txt"
-        lst.write_text("".join(f"file '{p.name}'\n" for p in seg_files))
+        lst.write_text("".join(f"file '{p.name}'\n" for p in seg_files), encoding="utf-8")
         silent = out / f".{name}_v.mp4"
         _run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(silent)])
         wav = out / f".{name}.wav"

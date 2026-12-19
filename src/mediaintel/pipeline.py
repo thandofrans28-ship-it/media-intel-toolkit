@@ -57,12 +57,12 @@ def process(reg: Registry, md5: str, src: Path, store: Path, cache: Path, opts: 
         return rep
     step("probe", S.probe, src, out)
     if reg.is_video(md5) and (out / "meta.json").exists():
-        meta = json.loads((out / "meta.json").read_text())
+        meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
         if meta.get("has_audio"):
             step("audio", S.audio, src, out, c)
         p = S.DEFAULTS["scenes"]
         step("scenes", S.scenes, src, out, p["threshold"], params=p)
-        cuts = json.loads((out / "scenes.json").read_text())["cuts_s"] if (out / "scenes.json").exists() else []
+        cuts = json.loads((out / "scenes.json").read_text(encoding="utf-8"))["cuts_s"] if (out / "scenes.json").exists() else []
         kp = S.DEFAULTS["keyframes"]
         step("keyframes", S.keyframes, src, out, meta["duration_s"], cuts, kp, meta.get("platform_id"), params=kp)
         title = next((x.get("name") or Path(x.get("path", "")).name for x in it["copies"]), md5)

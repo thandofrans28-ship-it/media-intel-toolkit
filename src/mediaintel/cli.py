@@ -31,7 +31,7 @@ from .pipeline import HAVE_ASR, HAVE_OCR, process
 
 def _config(ws: Path) -> dict:
     f = ws / "config.json"
-    return json.loads(f.read_text()) if f.exists() else {"projects": {}, "resources": None}
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"projects": {}, "resources": None}
 
 
 def _resources(cfg: dict, ws: Path) -> list[dict]:
@@ -39,7 +39,7 @@ def _resources(cfg: dict, ws: Path) -> list[dict]:
     if not p:
         return []
     p = Path(p) if Path(p).is_absolute() else ws / p
-    return json.loads(p.read_text())["resources"] if p.exists() else []
+    return json.loads(p.read_text(encoding="utf-8"))["resources"] if p.exists() else []
 
 
 def cmd_ingest(w: Workspace, a) -> None:
@@ -69,7 +69,7 @@ def cmd_run(w: Workspace, a) -> None:
         for h in done:
             rel = I.classify(w.store, h, cfg.get("projects", {}))
             (w.store / h).mkdir(parents=True, exist_ok=True)
-            (w.store / h / "relevance.json").write_text(json.dumps(rel, indent=1))
+            (w.store / h / "relevance.json").write_text(json.dumps(rel, indent=1), encoding="utf-8")
             tasks += I.tasks_for(h, found, resd, rel)
         if tasks:
             tf = w.root / "tasks.csv"
@@ -130,7 +130,7 @@ def cmd_budget(w, a):
     from . import budget as B
     res = B.benchmark(w.reg.items, w.store, passes=a.passes, models=a.models, verify_share=a.verify_share)
     out = Path(a.out) if a.out else w.root / "budget.json"
-    out.write_text(json.dumps(res, indent=1))
+    out.write_text(json.dumps(res, indent=1), encoding="utf-8")
     print(json.dumps(res["summary"], indent=1))
     print(f"per-video rows -> {out}")
 
@@ -202,7 +202,7 @@ def cmd_export(w, a):
         if card.exists():
             (out / f"{h}.md").write_text(card.read_text(encoding="utf-8"), encoding="utf-8")
             idx.append({"md5": h, "names": [c.get("name") for c in it["copies"]], "mime": it.get("mime")})
-    (out / "index.json").write_text(json.dumps(idx, indent=1))
+    (out / "index.json").write_text(json.dumps(idx, indent=1), encoding="utf-8")
     print(f"{len(idx)} card(s) -> {out}")
 
 
