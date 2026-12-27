@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -21,9 +22,20 @@ from .registry import md5_file, now
 
 API = os.environ.get("MI_DRIVE_API", "https://www.googleapis.com/drive/v3")
 FIELDS = "nextPageToken,files(id,name,mimeType,size,md5Checksum,modifiedTime)"
+HEX32 = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _validate_api_url(url: str) -> None:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme == "https" and parsed.netloc:
+        return
+    if parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost"):
+        return
+    raise ValueError(f"Unsupported or insecure Drive API URL scheme/host: {url!r}")
 
 
 def _get(url: str, token: str):
+    _validate_api_url(url)
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
     return urllib.request.urlopen(req, timeout=60)
 
@@ -49,7 +61,7 @@ def ingest_drive(w: Workspace, folder_id: str, token: str, api: str = API, max_m
     inbox = w.root / "inbox" / "drive"
     inbox.mkdir(parents=True, exist_ok=True)
     st = {"listed": 0, "known_no_download": 0, "downloaded": 0, "skipped_type": 0, "too_big": 0,
-          "no_md5": 0, "mismatch": 0, "bytes_saved": 0, "bytes_downloaded": 0}
+          "no_md5": 0, "invalid_md5": 0, "mismatch": 0, "bytes_saved": 0, "bytes_downloaded": 0}
     for f in list_folder(folder_id, token, api):
         st["listed"] += 1
         ext = Path(f["name"]).suffix.lower()
@@ -60,6 +72,10 @@ def ingest_drive(w: Workspace, folder_id: str, token: str, api: str = API, max_m
         if not h:
             st["no_md5"] += 1  # Google Docs and shortcuts have no MD5
             continue
+        if not isinstance(h, str) or not HEX32.match(h.lower()):
+            st["invalid_md5"] += 1
+            continue
+        h = h.lower()
         copy = {"kind": "drive", "drive_id": f["id"], "name": f["name"], "modified": f.get("modifiedTime")}
         if h in w.reg.items:
             w.reg.add_copy(h, copy, mime=f.get("mimeType", ""), size=size)
@@ -73,7 +89,7 @@ def ingest_drive(w: Workspace, folder_id: str, token: str, api: str = API, max_m
             continue
         dest = inbox / f"{h}{ext}"
         part = dest.with_suffix(dest.suffix + ".part")
-        with _get(f"{api}/files/{urllib.parse.quote(f['id'])}?alt=media", token) as r, open(part, "wb") as o:
+        with _get(f"{api}/files/{urllib.parse.quote(str(f['id']), safe='')}?alt=media", token) as r, open(part, "wb") as o:
             while chunk := r.read(1 << 20):
                 o.write(chunk)
         got = md5_file(part)
