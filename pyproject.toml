@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mediaintel"
+version = "0.2.0"
+description = "Privacy-first, low-RAM media intelligence: hash, dedupe, transcribe, OCR, search and cite your own video library"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "LicenseRef-Proprietary"}
+dependencies = ["pillow>=10", "numpy>=1.24"]
+
+[project.optional-dependencies]
+transcribe = ["faster-whisper==1.2.1"]
+ocr = ["rapidocr-onnxruntime==1.2.3"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+mediaintel = "mediaintel.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mediaintel = ["app.html"]
