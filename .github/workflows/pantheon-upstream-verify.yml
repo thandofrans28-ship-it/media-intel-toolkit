@@ -1,0 +1,245 @@
+name: Pantheon Upstream Patch Verification
+
+on:
+  push:
+    branches: [ascension/pantheon-upstream-verify]
+  workflow_dispatch:
+
+jobs:
+  verify-scipy-27457:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install SciPy & pytest
+        run: pip install --no-cache-dir scipy pytest
+      - name: Verify SciPy #27457 BEFORE patch (expected FAIL) and AFTER patch (expected PASS)
+        run: |
+          python - <<'PY'
+          import inspect, pathlib, subprocess, sys
+          import numpy as np
+          import scipy.sparse as sp
+          from scipy.sparse.csgraph import _laplacian, laplacian
+
+          # 1. BEFORE patch check
+          A = np.array([[0, 100], [100, 0]], dtype=np.int64)
+          v = np.array([0, 65], dtype=np.int64)
+          expected = laplacian(A, form="array") @ v
+          before_out = laplacian(A, form="function")(v)
+          print("BEFORE_PATCH_SHAPE:", before_out.shape, "EXPECTED_SHAPE:", expected.shape)
+          assert before_out.shape != expected.shape, "Expected pre-patch shape bug!"
+
+          # 2. Patch installed _laplacian.py in-place cleanly
+          lap_path = pathlib.Path(inspect.getfile(_laplacian))
+          orig = lap_path.read_text(encoding="utf-8")
+          old_block = """def _laplace(m, d):
+              return lambda v: v * d[:, np.newaxis] - m @ v
+
+
+          def _laplace_normed(m, d, nd):
+              laplace = _laplace(m, d)
+              return lambda v: nd[:, np.newaxis] * laplace(v * nd[:, np.newaxis])
+
+
+          def _laplace_sym(m, d):
+              return (
+                  lambda v: v * d[:, np.newaxis]
+                  - m @ v
+                  - np.transpose(np.conjugate(np.transpose(np.conjugate(v)) @ m))
+              )
+
+
+          def _laplace_normed_sym(m, d, nd):
+              laplace_sym = _laplace_sym(m, d)
+              return lambda v: nd[:, np.newaxis] * laplace_sym(v * nd[:, np.newaxis])"""
+          # Unindent multiline literal
+          import textwrap
+          old_block = textwrap.dedent(old_block)
+          new_block = textwrap.dedent("""\
+          def _scale_rows(v, d):
+              v = np.asarray(v)
+              return v * d if v.ndim == 1 else v * d[:, np.newaxis]
+
+
+          def _laplace(m, d):
+              return lambda v: _scale_rows(v, d) - m @ v
+
+
+          def _laplace_normed(m, d, nd):
+              laplace = _laplace(m, d)
+              return lambda v: _scale_rows(laplace(_scale_rows(v, nd)), nd)
+
+
+          def _laplace_sym(m, d):
+              return (
+                  lambda v: _scale_rows(v, d)
+                  - m @ v
+                  - np.transpose(np.conjugate(np.transpose(np.conjugate(v)) @ m))
+              )
+
+
+          def _laplace_normed_sym(m, d, nd):
+              laplace_sym = _laplace_sym(m, d)
+              return lambda v: _scale_rows(laplace_sym(_scale_rows(v, nd)), nd)""")
+
+          assert old_block in orig, "Target block not found in installed SciPy _laplacian.py!"
+          lap_path.write_text(orig.replace(old_block, new_block, 1), encoding="utf-8")
+          print("PATCH_APPLIED_OK")
+          PY
+
+          python - <<'PY'
+          import numpy as np
+          import scipy.sparse as sp
+          from scipy.sparse.csgraph import laplacian
+
+          rng = np.random.default_rng(42)
+          for mat_type in ("dense", "csr"):
+              for normed in (False, True):
+                  for symmetrized in (False, True):
+                      A = rng.integers(0, 10, size=(5, 5)).astype(float)
+                      np.fill_diagonal(A, 0.0)
+                      M = sp.csr_matrix(A) if mat_type == "csr" else A
+                      L_arr = laplacian(M, normed=normed, symmetrized=symmetrized, form="array")
+                      if sp.issparse(L_arr):
+                          L_arr = L_arr.toarray()
+                      L_fn = laplacian(M, normed=normed, symmetrized=symmetrized, form="function")
+                      L_lo = laplacian(M, normed=normed, symmetrized=symmetrized, form="lo")
+
+                      v1 = rng.normal(size=(5,))
+                      v2 = rng.normal(size=(5, 3))
+                      assert L_fn(v1).shape == (5,), f"Bad 1D shape: {L_fn(v1).shape}"
+                      assert np.allclose(L_fn(v1), L_arr @ v1)
+                      assert np.allclose(L_lo @ v1, L_arr @ v1)
+                      assert L_fn(v2).shape == (5, 3)
+                      assert np.allclose(L_fn(v2), L_arr @ v2)
+                      assert np.allclose(L_lo @ v2, L_arr @ v2)
+          print("SCIPY_27457_AFTER_PATCH_ALL_ASSERTIONS_PASS")
+          PY
+          pytest --pyargs scipy.sparse.csgraph.tests.test_graph_laplacian -q
+
+  verify-atlite-515:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Clone PyPSA/atlite and install editable
+        run: |
+          git clone --depth 1 https://github.com/PyPSA/atlite.git /tmp/atlite
+          cd /tmp/atlite
+          git rev-parse HEAD
+          pip install --no-cache-dir -e . pytest
+      - name: Verify Atlite #515 BEFORE patch (silent mismatch) and AFTER patch (ValueError + tests)
+        run: |
+          cd /tmp/atlite
+          python - <<'PY'
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from rasterio.transform import xy
+          from atlite import Cutout
+
+          with TemporaryDirectory() as directory:
+              cutout = Cutout(
+                  Path(directory) / "source.nc",
+                  module="era5",
+                  x=slice(0, 3),
+                  y=slice(50, 51),
+                  dx=1,
+                  dy=1,
+                  time="2013-01-01",
+              ).sel(x=[0, 1, 3])
+              g_x = float(cutout.grid.geometry.iloc[1].centroid.x)
+              t_x = float(xy(cutout.transform, 0, 1)[0])
+              print(f"BEFORE_PATCH_SILENT_MISMATCH: grid_centroid_x={g_x} vs transform_x={t_x}")
+              assert g_x != t_x
+          PY
+
+          python - <<'PY'
+          import pathlib, textwrap
+          p = pathlib.Path("/tmp/atlite/atlite/cutout.py")
+          src = p.read_text(encoding="utf-8")
+          old_dx_dy = textwrap.dedent("""\
+              @property
+              def dx(self) -> float:
+                  \"\"\"Spatial resolution on the x coordinates.\"\"\"
+                  x = self.coords["x"]
+                  return float(round((x[-1] - x[0]).item() / (x.size - 1), 8))
+
+              @property
+              def dy(self) -> float:
+                  \"\"\"Spatial resolution on the y coordinates.\"\"\"
+                  y = self.coords["y"]
+                  return round((y[-1] - y[0]).item() / (y.size - 1), 8)  # type: ignore[no-any-return]""")
+          old_indented = textwrap.indent(old_dx_dy, "    ")
+          new_indented = textwrap.indent(textwrap.dedent("""\
+              @staticmethod
+              def _validate_uniform_spacing(coord: xr.DataArray, axis: str) -> None:
+                  vals = np.asarray(coord.values, dtype=float)
+                  if vals.size > 2:
+                      diffs = np.diff(vals)
+                      if not np.allclose(diffs, diffs[0], rtol=1e-4, atol=1e-5):
+                          raise ValueError(
+                              f"Non-uniform spatial resolution detected along '{axis}' axis "
+                              f"(min step={diffs.min():.6g}, max step={diffs.max():.6g}). "
+                              "Cutout grid and affine transform require uniform spacing."
+                          )
+
+              @property
+              def dx(self) -> float:
+                  \"\"\"Spatial resolution on the x coordinates.\"\"\"
+                  x = self.coords["x"]
+                  self._validate_uniform_spacing(x, "x")
+                  return float(round((x[-1] - x[0]).item() / (x.size - 1), 8))
+
+              @property
+              def dy(self) -> float:
+                  \"\"\"Spatial resolution on the y coordinates.\"\"\"
+                  y = self.coords["y"]
+                  self._validate_uniform_spacing(y, "y")
+                  return round((y[-1] - y[0]).item() / (y.size - 1), 8)  # type: ignore[no-any-return]"""), "    ")
+          assert old_indented in src, "dx/dy block not found!"
+          src = src.replace(old_indented, new_indented, 1)
+
+          old_grid = '        xs, ys = np.meshgrid(self.coords["x"], self.coords["y"])'
+          new_grid = (
+              '        self._validate_uniform_spacing(self.coords["x"], "x")\n'
+              '        self._validate_uniform_spacing(self.coords["y"], "y")\n'
+              '        xs, ys = np.meshgrid(self.coords["x"], self.coords["y"])'
+          )
+          assert old_grid in src, "grid block not found!"
+          src = src.replace(old_grid, new_grid, 1)
+          p.write_text(src, encoding="utf-8")
+          print("ATLITE_PATCH_APPLIED_OK")
+          PY
+
+          python - <<'PY'
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          import pytest
+          from atlite import Cutout
+
+          with TemporaryDirectory() as directory:
+              cutout = Cutout(
+                  Path(directory) / "source.nc",
+                  module="era5",
+                  x=slice(0, 3),
+                  y=slice(50, 51),
+                  dx=1,
+                  dy=1,
+                  time="2013-01-01",
+              ).sel(x=[0, 1, 3])
+              # Inspection of coords still works
+              assert cutout.coords["x"].values.tolist() == [0, 1, 3]
+              with pytest.raises(ValueError, match="Non-uniform spatial resolution"):
+                  _ = cutout.dx
+              with pytest.raises(ValueError, match="Non-uniform spatial resolution"):
+                  _ = cutout.transform
+              with pytest.raises(ValueError, match="Non-uniform spatial resolution"):
+                  _ = cutout.grid
+          print("ATLITE_515_AFTER_PATCH_ALL_ASSERTIONS_PASS")
+          PY
+          pytest test/test_cutout.py -q
+          git diff --stat
