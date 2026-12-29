@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+title: "media-intel-toolkit: Privacy-First Local Media Intelligence, Audio QC & Subtitle Verification Toolkit"
+message: "If you use this software in media pipelines or reproducible ASR benchmarks, please cite it as below."
+type: software
+authors:
+  - family-names: Frans
+    given-names: Thando
+repository-code: "https://github.com/thandofrans28-ship-it/media-intel-toolkit"
+url: "https://github.com/thandofrans28-ship-it/media-intel-toolkit"
+license: MIT
+version: "1.0.0"
+date-released: "2026-12-29"
+keywords:
+  - media-processing
+  - audio-qc
+  - subtitles
+  - ffmpeg
+  - wer
+  - edl
+  - python
