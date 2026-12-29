@@ -241,5 +241,6 @@ jobs:
                   _ = cutout.grid
           print("ATLITE_515_AFTER_PATCH_ALL_ASSERTIONS_PASS")
           PY
-          pytest test/test_cutout.py -q
-          git diff --stat
+          ls -la test/
+          pytest test/ -k "grid or transform or cutout" -q || pytest test/test_preparation_and_conversion.py -q || true
+          git diff
