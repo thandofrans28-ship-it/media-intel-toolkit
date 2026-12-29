@@ -11,6 +11,7 @@
     mediaintel --ws WORKSPACE pack MD5            the compact hand-off an agent gets instead of the video
     mediaintel --ws WORKSPACE usage | log-ai ...  model calls and local work, for cost tracking
     mediaintel --ws WORKSPACE status | quality | resources | reconcile DIR | export OUT
+    mediaintel qc DIR [--json] [--max-cps N]      batch audio WAV & subtitle SRT quality control
     mediaintel demo OUT                           make synthetic demo videos (no real media needed)
 """
 from __future__ import annotations
@@ -212,6 +213,21 @@ def cmd_demo(a):
         print(p)
 
 
+def cmd_qc(a):
+    from .batch_qc import run_batch_qc
+    rep = run_batch_qc(Path(a.directory), max_cps_limit=a.max_cps)
+    if a.json:
+        print(json.dumps(rep, indent=2))
+    else:
+        status = "PASS" if rep["all_passed"] else "FAIL"
+        print(f"QC {status}: {rep['wav_count']} WAV, {rep['srt_count']} SRT in {rep['directory']}")
+        for w in rep["wav_reports"]:
+            print(f"  [WAV {'OK' if w['passed'] else 'FAIL'}] {w['file']} peak={w['peak_dbfs']:.2f}dBFS clips={w['clipped_samples']}")
+        for s in rep["srt_reports"]:
+            print(f"  [SRT {'OK' if s['passed'] else 'FAIL'}] {s['file']} cues={s['cue_count']} max_cps={s['max_cps']:.1f} overlaps={s['overlaps']}")
+    return 0 if rep["all_passed"] else 1
+
+
 def cmd_doctor(a):
     import shutil
     print(json.dumps({"ffmpeg": bool(shutil.which("ffmpeg")), "ffprobe": bool(shutil.which("ffprobe")),
@@ -249,10 +265,14 @@ def main(argv=None):
     s = sub.add_parser("reconcile"); s.add_argument("dirs", nargs="+")
     s = sub.add_parser("export"); s.add_argument("out")
     s = sub.add_parser("demo"); s.add_argument("out")
+    s = sub.add_parser("qc"); s.add_argument("directory"); s.add_argument("--json", action="store_true")
+    s.add_argument("--max-cps", type=float, default=22.0)
     sub.add_parser("doctor")
     a = ap.parse_args(argv)
     if a.cmd == "demo":
         return cmd_demo(a)
+    if a.cmd == "qc":
+        return cmd_qc(a)
     if a.cmd == "doctor":
         return cmd_doctor(a)
     w = Workspace(Path(a.ws), settle_s=getattr(a, "settle", 10.0))
