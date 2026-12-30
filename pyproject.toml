@@ -7,9 +7,26 @@ name = "mediaintel"
 version = "0.2.0"
 description = "Privacy-first, low-RAM media intelligence: hash, dedupe, transcribe, OCR, search and cite your own video library"
 readme = "README.md"
+authors = [{name = "Thando Frans"}]
 requires-python = ">=3.10"
-license = {text = "LicenseRef-Proprietary"}
+license = {text = "MIT"}
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Sound/Audio :: Analysis",
+    "Topic :: Multimedia :: Video",
+]
 dependencies = ["pillow>=10", "numpy>=1.24"]
+
+[project.urls]
+Homepage = "https://github.com/thandofrans28-ship-it/media-intel-toolkit"
+Repository = "https://github.com/thandofrans28-ship-it/media-intel-toolkit"
+Issues = "https://github.com/thandofrans28-ship-it/media-intel-toolkit/issues"
 
 [project.optional-dependencies]
 transcribe = ["faster-whisper==1.2.1"]
