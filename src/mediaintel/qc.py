@@ -7,10 +7,11 @@ on constrained hardware (<8 GB RAM) without requiring private media assets.
 from __future__ import annotations
 
 import math
-import struct
 import wave
 from dataclasses import dataclass
 from pathlib import Path
+
+import numpy as np
 
 
 @dataclass(frozen=True)
@@ -79,36 +80,24 @@ def analyze_wav_qc(
             passed_no_clipping=True,
         )
 
-    samples = struct.unpack(f"<{total_samples}h", raw)
-    scale = 32768.0
-
-    peak = 0.0
-    sum_sq = 0.0
-    clipped = 0
-    for s in samples:
-        norm = abs(s) / scale
-        if norm > peak:
-            peak = norm
-        if norm >= clip_threshold:
-            clipped += 1
-        sum_sq += (s / scale) ** 2
-
-    rms = math.sqrt(sum_sq / total_samples)
+    samples = np.frombuffer(raw, dtype="<i2").astype(np.float64) / 32768.0
+    abs_samples = np.abs(samples)
+    peak = float(abs_samples.max())
+    clipped = int(np.count_nonzero(abs_samples >= clip_threshold))
+    rms = float(np.sqrt(np.mean(samples * samples)))
     duration_s = n_frames / float(sr)
 
     # Frame-based silence detection
     win_frames = max(1, int(round(sr * (frame_ms / 1000.0))))
     silence_lin = 10.0 ** (silence_threshold_dbfs / 20.0)
+    sq_frames = (samples * samples).reshape(n_frames, channels)
     intervals: list[SilenceInterval] = []
     in_silence = False
     sil_start = 0.0
 
     for f_start in range(0, n_frames, win_frames):
         f_end = min(n_frames, f_start + win_frames)
-        s_lo = f_start * channels
-        s_hi = f_end * channels
-        chunk = samples[s_lo:s_hi]
-        c_rms = math.sqrt(sum((v / scale) ** 2 for v in chunk) / max(1, len(chunk)))
+        c_rms = float(np.sqrt(np.mean(sq_frames[f_start:f_end])))
         t_lo = f_start / float(sr)
         if c_rms < silence_lin:
             if not in_silence:

@@ -9,10 +9,11 @@ writes the normalized 16-bit PCM WAV output.
 from __future__ import annotations
 
 import math
-import struct
 import wave
 from dataclasses import dataclass
 from pathlib import Path
+
+import numpy as np
 
 
 @dataclass(frozen=True)
@@ -26,32 +27,30 @@ class LoudnessPlan:
     limited_by_headroom: bool
 
 
-def _read_pcm16(path: Path) -> tuple[wave._wave_params, list[int]]:
+def _read_pcm16(path: Path) -> tuple[wave._wave_params, np.ndarray]:
     with wave.open(str(path), "rb") as wf:
         params = wf.getparams()
         if params.sampwidth != 2:
             raise ValueError("Only 16-bit PCM WAV files are supported")
         raw = wf.readframes(params.nframes)
-    n = len(raw) // 2
-    samples = list(struct.unpack(f"<{n}h", raw)) if n else []
+    samples = np.frombuffer(raw, dtype="<i2")
     return params, samples
 
 
-def plan_wav_normalization(
-    path: Path | str,
-    target_rms_dbfs: float = -16.0,
-    max_peak_dbfs: float = -1.0,
+def _plan_from_samples(
+    samples: np.ndarray,
+    target_rms_dbfs: float,
+    max_peak_dbfs: float,
 ) -> LoudnessPlan:
-    """Calculate peak-safe normalization gain for a 16-bit PCM WAV file."""
-    _, samples = _read_pcm16(Path(path))
-    if not samples:
+    if samples.size == 0:
         return LoudnessPlan(-float("inf"), -float("inf"), target_rms_dbfs, max_peak_dbfs, 0.0, -float("inf"), False)
 
-    peak = max(abs(s) for s in samples)
-    if peak == 0:
+    vals = samples.astype(np.float64)
+    peak = float(np.max(np.abs(vals)))
+    if peak == 0.0:
         return LoudnessPlan(-float("inf"), -float("inf"), target_rms_dbfs, max_peak_dbfs, 0.0, -float("inf"), False)
 
-    rms = math.sqrt(sum(s * s for s in samples) / len(samples))
+    rms = float(np.sqrt(np.mean(vals * vals)))
     rms_db = 20.0 * math.log10(rms / 32768.0)
     peak_db = 20.0 * math.log10(peak / 32768.0)
 
@@ -72,6 +71,16 @@ def plan_wav_normalization(
     )
 
 
+def plan_wav_normalization(
+    path: Path | str,
+    target_rms_dbfs: float = -16.0,
+    max_peak_dbfs: float = -1.0,
+) -> LoudnessPlan:
+    """Calculate peak-safe normalization gain for a 16-bit PCM WAV file."""
+    _, samples = _read_pcm16(Path(path))
+    return _plan_from_samples(samples, target_rms_dbfs=target_rms_dbfs, max_peak_dbfs=max_peak_dbfs)
+
+
 def normalize_wav_file(
     src: Path | str,
     dst: Path | str,
@@ -82,12 +91,12 @@ def normalize_wav_file(
     src_p = Path(src)
     dst_p = Path(dst)
     params, samples = _read_pcm16(src_p)
-    plan = plan_wav_normalization(src_p, target_rms_dbfs=target_rms_dbfs, max_peak_dbfs=max_peak_dbfs)
+    plan = _plan_from_samples(samples, target_rms_dbfs=target_rms_dbfs, max_peak_dbfs=max_peak_dbfs)
     lin_gain = 10.0 ** (plan.applied_gain_db / 20.0) if math.isfinite(plan.applied_gain_db) else 1.0
 
-    scaled = [max(-32768, min(32767, int(round(s * lin_gain)))) for s in samples]
+    scaled = np.clip(np.rint(samples.astype(np.float64) * lin_gain), -32768, 32767).astype("<i2")
     dst_p.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(dst_p), "wb") as wf:
         wf.setparams(params)
-        wf.writeframes(struct.pack(f"<{len(scaled)}h", *scaled))
+        wf.writeframes(scaled.tobytes())
     return plan

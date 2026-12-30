@@ -70,17 +70,18 @@ Measured on `Python 3.12.10`, `Windows-11-10.0.26300-SP0`, synthetic 2.0 s 16 kH
 
 | Benchmark | Work | Median (ms) | p95 (ms) | Throughput (/s) | Peak heap (KiB) |
 |---|---:|---:|---:|---:|---:|
-| `wav_qc_analysis` | 2 audio_s | 77.615 | 82.325 | 25.8 | 1035.9 |
-| `wav_loudness_normalize` | 2 audio_s | 255.643 | 272.774 | 7.8 | 2467.4 |
-| `wav_acoustic_fingerprint` | 2 audio_s | 81.734 | 91.898 | 24.5 | 1039.6 |
-| `subtitle_srt_roundtrip_qc` | 500 cues | 47.153 | 56.759 | 10,603.7 | 232.2 |
-| `subtitle_sync_webvtt` | 500 cues | 28.415 | 35.754 | 17,596.3 | 158.9 |
-| `speech_wer_cer_eval` | 90 words | 1620.082 | 2634.141 | 55.5 | 90.9 |
-| `transcript_fts5_index` | 1000 cues | 2.416 | 2.568 | 413,907.3 | 10.1 |
-| `transcript_fts5_search` | 50 queries | 14.896 | 15.941 | 3,356.7 | 242.6 |
-| `timeline_edl_audacity_export` | 200 markers | 6.500 | 7.038 | 30,771.1 | 81.0 |
-| `render_gate_and_storage_budget` | 1 deliverable | 62.813 | 64.697 | 15.9 | 1036.1 |
+| `wav_qc_analysis` | 2 audio_s | 2.861 | 4.635 | 699.0 | 815.9 |
+| `wav_loudness_normalize` | 2 audio_s | 1.538 | 1.985 | 1,300.1 | 564.5 |
+| `wav_acoustic_fingerprint` | 2 audio_s | 62.803 | 70.356 | 31.9 | 1039.6 |
+| `subtitle_srt_roundtrip_qc` | 500 cues | 36.939 | 40.228 | 13,535.9 | 232.2 |
+| `subtitle_sync_webvtt` | 500 cues | 18.572 | 25.980 | 26,922.0 | 158.9 |
+| `speech_wer_cer_eval` | 90 words | 1484.254 | 1515.621 | 60.6 | 90.9 |
+| `transcript_fts5_index` | 1000 cues | 2.261 | 2.395 | 442,360.4 | 10.1 |
+| `transcript_fts5_search` | 50 queries | 14.260 | 15.986 | 3,506.3 | 242.6 |
+| `timeline_edl_audacity_export` | 200 markers | 6.414 | 6.921 | 31,179.4 | 81.0 |
+| `render_gate_and_storage_budget` | 1 deliverable | 18.498 | 19.345 | 54.1 | 816.0 |
 
-### Measured `speech_metrics.py` Levenshtein Optimization
+### Measured Profiling-Driven Optimizations
 
-Profiling with `scripts/run_benchmarks.py` revealed that the original `O(N*M)` 2D DP table in `_levenshtein_counts` allocated `59,919.9 KiB` and took `13,552.8 ms` (median) on the 90-word WER + CER benchmark. Switching to a two-row `O(M)` DP preserving identical substitution/deletion/insertion tie-break semantics reduced peak heap to **`90.9 KiB` (`659×` less memory)** and median latency to **`1,620.1 ms` (`8.37×` faster)** on the same machine and input.
+- **`speech_metrics.py` Levenshtein DP:** Replacing the `O(N*M)` 2D DP table + `lambda` comparator in `_levenshtein_counts` with a two-row `O(M)` DP reduced peak heap from `59,919.9 KiB` → **`90.9 KiB` (`659×` less memory)** and median latency from `13,552.8 ms` → **`1,484.3 ms` (`9.1×` faster)**.
+- **`qc.py` & `loudness.py` NumPy PCM Vectorization:** Replacing `struct.unpack` Python loops (and double-reading the WAV inside `normalize_wav_file`) with zero-copy `np.frombuffer(..., dtype="<i2")` cut `wav_qc_analysis` from `77.615 ms` → **`2.861 ms` (`27.1×` faster, `699×` real-time)**, `wav_loudness_normalize` from `255.643 ms` → **`1.538 ms` (`166.2×` faster, `1,300×` real-time)** with **`4.37×` lower peak heap** (`2,467.4` → `564.5 KiB`), and `render_gate_and_storage_budget` from `62.813 ms` → **`18.498 ms` (`3.40×` faster)**.
