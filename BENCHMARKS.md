@@ -57,3 +57,30 @@ keyframe stage and the stages after it, because its version changed.
 stage fails with a clear message instead of being killed; the queue retries later.
 In one test the guard refused a run with 199 MB available while `free` showed 359 MB a moment earlier: free
 memory moves quickly on small workers, so `MI_FORCE_MODEL=tiny` exists for people who accept the risk.
+
+## Reproducible CPU-Only Kernel Benchmarks (v0.2, 30 Dec 2026)
+
+Reproduce locally on any machine without private media or GPU dependencies:
+
+```bash
+python scripts/run_benchmarks.py --iterations 5
+```
+
+Measured on `Python 3.12.10`, `Windows-11-10.0.26300-SP0`, synthetic 2.0 s 16 kHz mono 16-bit PCM WAV + 500/1,000 synthetic subtitle cues (`time.perf_counter()` + `tracemalloc`, 1 warmup + 5 timed iterations):
+
+| Benchmark | Work | Median (ms) | p95 (ms) | Throughput (/s) | Peak heap (KiB) |
+|---|---:|---:|---:|---:|---:|
+| `wav_qc_analysis` | 2 audio_s | 77.615 | 82.325 | 25.8 | 1035.9 |
+| `wav_loudness_normalize` | 2 audio_s | 255.643 | 272.774 | 7.8 | 2467.4 |
+| `wav_acoustic_fingerprint` | 2 audio_s | 81.734 | 91.898 | 24.5 | 1039.6 |
+| `subtitle_srt_roundtrip_qc` | 500 cues | 47.153 | 56.759 | 10,603.7 | 232.2 |
+| `subtitle_sync_webvtt` | 500 cues | 28.415 | 35.754 | 17,596.3 | 158.9 |
+| `speech_wer_cer_eval` | 90 words | 1620.082 | 2634.141 | 55.5 | 90.9 |
+| `transcript_fts5_index` | 1000 cues | 2.416 | 2.568 | 413,907.3 | 10.1 |
+| `transcript_fts5_search` | 50 queries | 14.896 | 15.941 | 3,356.7 | 242.6 |
+| `timeline_edl_audacity_export` | 200 markers | 6.500 | 7.038 | 30,771.1 | 81.0 |
+| `render_gate_and_storage_budget` | 1 deliverable | 62.813 | 64.697 | 15.9 | 1036.1 |
+
+### Measured `speech_metrics.py` Levenshtein Optimization
+
+Profiling with `scripts/run_benchmarks.py` revealed that the original `O(N*M)` 2D DP table in `_levenshtein_counts` allocated `59,919.9 KiB` and took `13,552.8 ms` (median) on the 90-word WER + CER benchmark. Switching to a two-row `O(M)` DP preserving identical substitution/deletion/insertion tie-break semantics reduced peak heap to **`90.9 KiB` (`659×` less memory)** and median latency to **`1,620.1 ms` (`8.37×` faster)** on the same machine and input.

@@ -30,31 +30,31 @@ def normalize_transcript(text: str) -> str:
 def _levenshtein_counts(ref: list[str], hyp: list[str]) -> EditCounts:
     n = len(ref)
     m = len(hyp)
-    # dp[i][j] = (total_edits, subs, dels, ins)
-    dp = [[(0, 0, 0, 0)] * (m + 1) for _ in range(n + 1)]
-    for i in range(1, n + 1):
-        dp[i][0] = (i, 0, i, 0)
-    for j in range(1, m + 1):
-        dp[0][j] = (j, 0, 0, j)
-
+    # Two-row O(m) DP: row[j] = (total_edits, subs, dels, ins)
+    prev = [(j, 0, 0, j) for j in range(m + 1)]
     for i in range(1, n + 1):
         r_tok = ref[i - 1]
+        curr: list[tuple[int, int, int, int]] = [(i, 0, i, 0)] * (m + 1)
+        left = curr[0]
         for j in range(1, m + 1):
             if r_tok == hyp[j - 1]:
-                dp[i][j] = dp[i - 1][j - 1]
+                cell = prev[j - 1]
             else:
-                s_c, s_s, s_d, s_i = dp[i - 1][j - 1]
-                d_c, d_s, d_d, d_i = dp[i - 1][j]
-                i_c, i_s, i_d, i_i = dp[i][j - 1]
-                best = min(
-                    (s_c + 1, s_s + 1, s_d, s_i),
-                    (d_c + 1, d_s, d_d + 1, d_i),
-                    (i_c + 1, i_s, i_d, i_i + 1),
-                    key=lambda t: t[0],
-                )
-                dp[i][j] = best
+                s_c, s_s, s_d, s_i = prev[j - 1]
+                d_c, d_s, d_d, d_i = prev[j]
+                i_c, i_s, i_d, i_i = left
+                # Preserve tie-break priority: substitution <= deletion <= insertion
+                if s_c <= d_c and s_c <= i_c:
+                    cell = (s_c + 1, s_s + 1, s_d, s_i)
+                elif d_c <= i_c:
+                    cell = (d_c + 1, d_s, d_d + 1, d_i)
+                else:
+                    cell = (i_c + 1, i_s, i_d, i_i + 1)
+            curr[j] = cell
+            left = cell
+        prev = curr
 
-    tot, subs, dels, ins = dp[n][m]
+    tot, subs, dels, ins = prev[m]
     rate = (tot / n) if n > 0 else (0.0 if m == 0 else 1.0)
     return EditCounts(
         substitutions=subs,
