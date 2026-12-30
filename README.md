@@ -67,13 +67,18 @@ content is processed and only its rows are added to the search index.
 - Exports contain cards and transcripts, never frames or media.
 - Transcripts of other people's videos are their words: keep a private library private.
 
+## Documentation & Benchmarks
+
+- **Tutorial:** [`docs/TUTORIAL_AUDIO_QC_AND_SUBTITLES.md`](docs/TUTORIAL_AUDIO_QC_AND_SUBTITLES.md)
+- **Audio Metrics Spec:** [`docs/AUDIO_METRICS_SPEC.md`](docs/AUDIO_METRICS_SPEC.md)
+- **Reproducible CPU Benchmarks:** [`BENCHMARKS.md`](BENCHMARKS.md) (`python scripts/run_benchmarks.py --iterations 5`)
+
 ## Tests
 
 ```bash
-pip install -e ".[ocr,dev]" && pytest -q     # 34 tests; the end-to-end test needs ffmpeg
+pip install -e ".[ocr,dev]" && pytest -q     # end-to-end tests require ffmpeg
 ```
 
-## Status
+## Status & License
 
-Version 0.2, private. Licence not chosen yet (see `LICENSE` and `docs/DISTRIBUTION.md`). Third-party licences:
-`LICENSES.md`.
+Version 0.2, released under the **MIT License** (see [`LICENSE`](LICENSE)). Third-party notices are documented in [`LICENSES.md`](LICENSES.md).
