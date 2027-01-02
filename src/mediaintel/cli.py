@@ -213,6 +213,30 @@ def cmd_demo(a):
         print(p)
 
 
+def cmd_chapters(w, a):
+    from mediaintel.chapters import segment_chapters_from_cues, format_youtube_chapters, format_chapters_export
+    from mediaintel.subtitles import parse_srt
+    h = next((x for x in w.reg.items if x.startswith(a.md5)), None)
+    if not h:
+        print("no such item")
+        return
+    sub_path = w.store / h / "subtitles.srt"
+    if not sub_path.exists():
+        print("no subtitles.srt found for item; run `mediaintel run` first")
+        return
+    cues = parse_srt(sub_path.read_text(encoding="utf-8", errors="replace"))
+    chapters = segment_chapters_from_cues(cues, min_gap_s=a.min_gap)
+    if a.format:
+        out_str = format_chapters_export(chapters, fmt=a.format, title=a.title, fps=a.fps)
+    else:
+        out_str = format_youtube_chapters(chapters)
+    if a.out:
+        Path(a.out).write_text(out_str, encoding="utf-8")
+        print(f"chapters exported -> {a.out}")
+    else:
+        print(out_str, end="")
+
+
 def cmd_qc(a):
     from .batch_qc import run_batch_qc
     rep = run_batch_qc(Path(a.directory), max_cps_limit=a.max_cps)
@@ -267,6 +291,9 @@ def main(argv=None):
     s = sub.add_parser("demo"); s.add_argument("out")
     s = sub.add_parser("qc"); s.add_argument("directory"); s.add_argument("--json", action="store_true")
     s.add_argument("--max-cps", type=float, default=22.0)
+    s = sub.add_parser("chapters"); s.add_argument("md5"); s.add_argument("--format", choices=["audacity", "edl"])
+    s.add_argument("--min-gap", type=float, default=2.0); s.add_argument("--title", default="MEDIAINTEL_TIMELINE")
+    s.add_argument("--fps", type=int, default=25); s.add_argument("--out")
     sub.add_parser("doctor")
     a = ap.parse_args(argv)
     if a.cmd == "demo":

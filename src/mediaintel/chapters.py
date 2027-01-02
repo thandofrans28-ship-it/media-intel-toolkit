@@ -48,3 +48,24 @@ def format_youtube_chapters(chapters: list[ChapterMarker]) -> str:
         ts = f"{h}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
         lines.append(f"{ts} {ch.title}")
     return "\n".join(lines)
+
+
+def format_chapters_export(chapters: list[ChapterMarker], fmt: str, title: str = "MEDIAINTEL_TIMELINE", fps: int = 25) -> str:
+    """Export ChapterMarker list into Audacity labels TSV or CMX 3600 EDL."""
+    from mediaintel.timeline_export import TimelineMarker, export_audacity_labels, export_cmx3600_edl
+
+    markers = []
+    for i, ch in enumerate(chapters):
+        start_s = ch.start_s
+        if i + 1 < len(chapters):
+            end_s = chapters[i + 1].start_s
+        else:
+            end_s = start_s + 5.0
+        markers.append(TimelineMarker(start_s=start_s, end_s=end_s, label=ch.title))
+
+    if fmt == "audacity":
+        return export_audacity_labels(markers)
+    elif fmt == "edl":
+        return export_cmx3600_edl(markers, title=title, fps=fps)
+    else:
+        raise ValueError(f"Unsupported format: {fmt}")
