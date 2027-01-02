@@ -20,3 +20,15 @@ def test_chapter_segmentation_and_youtube_format() -> None:
     yt = format_youtube_chapters(chapters)
     assert "00:00 Introduction to 50 Hz Grids" in yt
     assert "00:12 Battery Storage Dispatch" in yt
+
+
+def test_chapters_export_to_audacity_and_edl() -> None:
+    from mediaintel.chapters import ChapterMarker, format_chapters_export
+
+    chapters = [ChapterMarker(1, 0.0, "Intro"), ChapterMarker(2, 62.5, "Ohm's law")]
+    rows = format_chapters_export(chapters, "audacity").strip().splitlines()
+    assert [float(x) for x in rows[0].split("\t")[:2]] == [0.0, 62.5]  # a chapter ends where the next one starts
+    assert [float(x) for x in rows[1].split("\t")[:2]] == [62.5, 67.5]
+    assert rows[1].split("\t")[2] == "Ohm's law"
+    edl = format_chapters_export(chapters, "edl", title="LESSON", fps=25)
+    assert "LESSON" in edl and "00:01:02:12" in edl
